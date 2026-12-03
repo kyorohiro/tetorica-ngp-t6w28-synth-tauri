@@ -2,6 +2,12 @@ name: Build Desktop
 
 on:
   workflow_dispatch:
+    inputs:
+      platforms:
+        description: Desktop platforms to build
+        type: choice
+        options: [all, windows-linux]
+        default: all
   push:
     tags:
       - 'v*'
@@ -15,6 +21,8 @@ concurrency:
 
 jobs:
   verify:
+    outputs:
+      targets: ${{ steps.select.outputs.targets }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -26,6 +34,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - id: select
+        name: Select desktop targets
+        env:
+          PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          targets=$(jq -c 'map(select(env.PLATFORMS != "windows-linux" or (.platform | startswith("macos") | not)))' .github/desktop-targets.json)
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
       - run: npm ci
       - run: npm test
       - run: npm run import:release -- --check
@@ -35,27 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: macos-arm64
-            runner: macos-15
-            target: aarch64-apple-darwin
-            bundles: dmg
-          - platform: macos-x86_64
-            runner: macos-15-intel
-            target: x86_64-apple-darwin
-            bundles: dmg
-          - platform: windows-x86_64
-            runner: windows-latest
-            target: x86_64-pc-windows-msvc
-            bundles: nsis
-          - platform: linux-x86_64
-            runner: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-            bundles: deb,appimage
-          - platform: linux-arm64
-            runner: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-            bundles: deb,appimage
+        include: ${{ fromJSON(needs.verify.outputs.targets) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     steps:
